@@ -16,6 +16,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.hardware.camera2.CameraExtensionCharacteristics;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
@@ -40,6 +42,7 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.SeekBar;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Hashtable;
@@ -78,6 +81,9 @@ public class MainUI {
     private boolean immersive_mode;
     private boolean show_gui_photo = true; // result of call to showGUI() - false means a "reduced" GUI is displayed, whilst taking photo or video
     private boolean show_gui_video = true;
+
+    // Acreetion Camera: entries currently shown in the GCam-style mode carousel
+    private final List<CarouselEntry> carousel_entries = new ArrayList<>();
 
     private boolean keydown_volume_up;
     private boolean keydown_volume_down;
@@ -697,6 +703,56 @@ public class MainUI {
             view.setLayoutParams(layoutParams);
             setViewRotation(view, ui_rotation);
 
+            // Acreetion Camera: GCam-style control row. The gallery thumbnail moves
+            // out of the icon panel to sit next to the shutter (on the opposite side
+            // from the switch-camera button): left of the shutter in portrait,
+            // below it in landscape, vertically/horizontally centred on it. The
+            // extra margin centres the 52dp thumbnail on the 100dp shutter button.
+            view = main_activity.findViewById(R.id.gallery);
+            layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
+            layoutParams.addRule(align_parent_left, 0);
+            layoutParams.addRule(align_parent_right, RelativeLayout.TRUE);
+            layoutParams.addRule(align_parent_top, 0);
+            layoutParams.addRule(align_parent_bottom, 0);
+            layoutParams.addRule(above, 0);
+            layoutParams.addRule(below, 0);
+            layoutParams.addRule(left_of, 0);
+            layoutParams.addRule(right_of, 0);
+            layoutParams.addRule(ui_independent_above, 0);
+            layoutParams.addRule(ui_independent_below, R.id.take_photo);
+            layoutParams.addRule(center_horizontal, 0);
+            layoutParams.addRule(center_vertical, 0);
+            {
+                int gallery_centering = (int) (24 * scale + 0.5f); // convert dps to pixels
+                setMarginsForSystemUI(layoutParams, 0, 0, navigation_gap + gallery_centering, 0);
+            }
+            view.setLayoutParams(layoutParams);
+            setViewRotation(view, ui_rotation);
+
+            // Acreetion Camera: the mode carousel sits above the shutter button
+            // (left of it in landscape), centred on it. Width is the full screen
+            // in portrait; bounded in landscape so it doesn't span the display.
+            view = main_activity.findViewById(R.id.mode_carousel);
+            layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
+            layoutParams.addRule(align_parent_left, 0);
+            layoutParams.addRule(align_parent_right, 0);
+            layoutParams.addRule(align_parent_top, 0);
+            layoutParams.addRule(align_parent_bottom, 0);
+            layoutParams.addRule(above, 0);
+            layoutParams.addRule(below, 0);
+            layoutParams.addRule(left_of, R.id.take_photo);
+            layoutParams.addRule(right_of, 0);
+            layoutParams.addRule(center_horizontal, 0);
+            layoutParams.addRule(center_vertical, RelativeLayout.TRUE);
+            layoutParams.width = system_orientation_portrait ? RelativeLayout.LayoutParams.MATCH_PARENT : (int) (320 * scale + 0.5f);
+            layoutParams.height = RelativeLayout.LayoutParams.WRAP_CONTENT;
+            {
+                int carousel_gap = (int) (6 * scale + 0.5f); // convert dps to pixels
+                setMarginsForSystemUI(layoutParams, 0, 0, carousel_gap, 0);
+            }
+            view.setLayoutParams(layoutParams);
+            setViewRotation(view, ui_rotation);
+
             view = main_activity.findViewById(R.id.zoom_seekbar);
             layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
             // align close to the edge of screen
@@ -1100,7 +1156,197 @@ public class MainUI {
             resource = main_activity.getPreview().isVideo() ? R.drawable.take_photo : R.drawable.take_video;
             view.setImageResource(resource);
             view.setTag(resource); // for testing
+
+            // Acreetion Camera: setTakePhotoIcon() is called whenever the camera
+            // has been (re)set up and when the photo/video state changes, so it's
+            // the reliable point to (re)build the mode carousel (the support
+            // checks it makes are only valid once a camera is open).
+            rebuildModeCarousel();
+            updateModeCarousel();
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Acreetion Camera: GCam-style mode carousel
+    //
+    // A strip of mode labels above the shutter button. Every entry maps to a
+    // real Open Camera capability, applied through the same preference +
+    // camera re-setup path as the popup view's photo mode selector (see
+    // PopupView.changePhotoMode):
+    //   Night    -> the vendor night extension (PhotoMode.X_Night) when the
+    //               device exposes it, else multi-frame noise reduction
+    //               (PhotoMode.NoiseReduction)
+    //   Portrait -> the vendor bokeh extension (PhotoMode.X_Bokeh); only
+    //               listed when the device exposes it - there is no
+    //               software-simulated portrait mode
+    //   Photo    -> PhotoMode.Standard
+    //   Video    -> the photo/video switch (MainActivity.clickedSwitchVideo)
+    //   Panorama -> PhotoMode.Panorama
+    //   HDR      -> PhotoMode.HDR
+    // Entries whose support check fails are not shown, mirroring the popup
+    // view. No entry claims another product's computational photography
+    // features: "Night" is the device's own night extension or Open Camera's
+    // multi-frame noise reduction, nothing more.
+    private static class CarouselEntry {
+        final String label;
+        final MyApplicationInterface.PhotoMode photo_mode; // null for the video entry
+        final String pref_value; // PhotoModePreferenceKey value; null for the video entry
+        final boolean is_video;
+        TextView view;
+
+        CarouselEntry(String label, MyApplicationInterface.PhotoMode photo_mode, String pref_value, boolean is_video) {
+            this.label = label;
+            this.photo_mode = photo_mode;
+            this.pref_value = pref_value;
+            this.is_video = is_video;
+        }
+    }
+
+    private void rebuildModeCarousel() {
+        LinearLayout items = main_activity.findViewById(R.id.mode_carousel_items);
+        if( items == null )
+            return;
+        items.removeAllViews();
+        carousel_entries.clear();
+
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        List<CarouselEntry> entries = new ArrayList<>();
+        if( main_activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_NIGHT) ) {
+            entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_night), MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", false));
+        }
+        else if( main_activity.supportsNoiseReduction() ) {
+            entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_night), MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", false));
+        }
+        if( main_activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_BOKEH) ) {
+            entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_portrait), MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", false));
+        }
+        entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_photo), MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", false));
+        entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_video), null, null, true));
+        if( main_activity.supportsPanorama() ) {
+            entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_panorama), MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", false));
+        }
+        if( main_activity.supportsHDR() ) {
+            entries.add(new CarouselEntry(main_activity.getResources().getString(R.string.mode_carousel_hdr), MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", false));
+        }
+
+        for(final CarouselEntry entry : entries) {
+            TextView label = new TextView(main_activity);
+            label.setText(entry.label);
+            label.setContentDescription(entry.label);
+            label.setTextColor(Color.WHITE);
+            label.setTextSize(14);
+            label.setTypeface(null, Typeface.BOLD);
+            label.setSingleLine(true);
+            label.setShadowLayer(2.0f, 0.0f, 1.0f, Color.BLACK);
+            int padding_h = (int) (16 * scale + 0.5f);
+            int padding_v = (int) (6 * scale + 0.5f);
+            label.setPadding(padding_h, padding_v, padding_h, padding_v);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            int margin = (int) (2 * scale + 0.5f);
+            lp.setMargins(margin, margin, margin, margin);
+            label.setLayoutParams(lp);
+            label.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onCarouselEntryClicked(entry);
+                }
+            });
+            entry.view = label;
+            items.addView(label);
+            carousel_entries.add(entry);
+        }
+    }
+
+    private void updateModeCarousel() {
+        if( carousel_entries.isEmpty() )
+            return;
+        Preview preview = main_activity.getPreview();
+        boolean in_video = preview != null && preview.isVideo();
+        MyApplicationInterface.PhotoMode current_mode = main_activity.getApplicationInterface().getPhotoMode();
+        CarouselEntry selected = null;
+        for(CarouselEntry entry : carousel_entries) {
+            boolean is_selected;
+            if( entry.is_video ) {
+                is_selected = in_video;
+            }
+            else if( in_video ) {
+                is_selected = false;
+            }
+            else if( entry.photo_mode == MyApplicationInterface.PhotoMode.NoiseReduction || entry.photo_mode == MyApplicationInterface.PhotoMode.X_Night ) {
+                // the "Night" entry covers both of its possible underlying modes
+                is_selected = current_mode == MyApplicationInterface.PhotoMode.NoiseReduction || current_mode == MyApplicationInterface.PhotoMode.X_Night;
+            }
+            else {
+                is_selected = entry.photo_mode == current_mode;
+            }
+            if( is_selected )
+                selected = entry;
+            if( entry.view != null ) {
+                entry.view.setBackgroundResource(is_selected ? R.drawable.mode_carousel_selected : 0);
+            }
+        }
+        if( selected != null && selected.view != null ) {
+            final CarouselEntry to_center = selected;
+            final HorizontalScrollView scroller = main_activity.findViewById(R.id.mode_carousel);
+            if( scroller != null ) {
+                scroller.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        int target = to_center.view.getLeft() - (scroller.getWidth() - to_center.view.getWidth())/2;
+                        scroller.smoothScrollTo(Math.max(0, target), 0);
+                    }
+                });
+            }
+        }
+    }
+
+    private void onCarouselEntryClicked(CarouselEntry entry) {
+        Preview preview = main_activity.getPreview();
+        if( preview == null )
+            return;
+        if( preview.isVideoRecording() || main_activity.getApplicationInterface().getGyroSensor().isRecording() ) {
+            // no mode switches whilst recording (the popup view likewise offers
+            // no photo mode options whilst recording video)
+            return;
+        }
+        if( entry.is_video ) {
+            if( !preview.isVideo() ) {
+                main_activity.clickedSwitchVideo(null);
+                updateModeCarousel();
+            }
+            return;
+        }
+
+        // photo mode entry: the same preference + re-setup path as
+        // PopupView.changePhotoMode
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(main_activity);
+        SharedPreferences.Editor editor = sharedPreferences.edit();
+        editor.putString(PreferenceKeys.PhotoModePreferenceKey, entry.pref_value);
+        editor.apply();
+
+        boolean done_dialog = false;
+        if( entry.photo_mode == MyApplicationInterface.PhotoMode.HDR ) {
+            if( !sharedPreferences.contains(PreferenceKeys.HDRInfoPreferenceKey) ) {
+                showInfoDialog(R.string.photo_mode_hdr, R.string.hdr_info, PreferenceKeys.HDRInfoPreferenceKey);
+                done_dialog = true;
+            }
+        }
+        else if( entry.photo_mode == MyApplicationInterface.PhotoMode.Panorama ) {
+            if( !sharedPreferences.contains(PreferenceKeys.PanoramaInfoPreferenceKey) ) {
+                showInfoDialog(R.string.photo_mode_panorama_full, R.string.panorama_info, PreferenceKeys.PanoramaInfoPreferenceKey);
+                done_dialog = true;
+            }
+        }
+
+        main_activity.getApplicationInterface().getDrawPreview().updateSettings(); // because the photo mode is cached
+        if( preview.isVideo() ) {
+            // leave video mode; the re-setup from the switch picks up the new photo mode
+            main_activity.clickedSwitchVideo(null);
+        }
+        else {
+            main_activity.updateForSettings(true, done_dialog ? null : entry.label, false, true);
+        }
+        updateModeCarousel();
     }
 
     /** Set content description for switch camera button.
@@ -1253,7 +1499,7 @@ public class MainUI {
                     switchCameraButton.setVisibility(visibility);
                 if( main_activity.showSwitchMultiCamIcon() )
                     switchMultiCameraButton.setVisibility(visibility);
-                switchVideoButton.setVisibility(visibility);
+                /* Acreetion Camera: switch_video button is permanently hidden - the mode carousel replaces it, so don't resurrect it here. */
                 if( main_activity.supportsExposureButton() )
                     exposureButton.setVisibility(visibility);
                 onScreenIcons.setVisibility(visibility, visibility);
@@ -1341,7 +1587,7 @@ public class MainUI {
                     switchCameraButton.setVisibility(visibility);
                 if( main_activity.showSwitchMultiCamIcon() )
                     switchMultiCameraButton.setVisibility(visibility);
-                switchVideoButton.setVisibility(visibility);
+                /* Acreetion Camera: switch_video button is permanently hidden - the mode carousel replaces it, so don't resurrect it here. */
                 if( main_activity.supportsExposureButton() )
                     exposureButton.setVisibility(visibility_video); // still allow exposure when recording video
                 onScreenIcons.setVisibility(visibility, visibility_video);

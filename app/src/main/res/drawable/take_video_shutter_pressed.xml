@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <size android:width="48dp" android:height="48dp"
-        />
-    <solid android:color="@color/shutter_icon_video_recording"/>
-    <stroke
-        android:width="14dp"
-        android:color="#FFFFFF"
-        />
-</shape>
+<!-- Acreetion Camera: GCam-style video shutter, pressed state -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#00000000"/>
+            <stroke
+                android:width="4dp"
+                android:color="#FFFFFF"
+                />
+        </shape>
+    </item>
+    <item android:left="8dp" android:top="8dp" android:right="8dp" android:bottom="8dp">
+        <shape android:shape="oval">
+            <solid android:color="#C5221F"/>
+        </shape>
+    </item>
+</layer-list>

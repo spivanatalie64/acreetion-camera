@@ -5,7 +5,11 @@ android {
     compileOptions.encoding = 'UTF-8'
 
     defaultConfig {
-        applicationId "net.sourceforge.opencamera"
+        // Acreetion Camera fork: distinct applicationId; internal Java package stays
+        // net.sourceforge.opencamera (upstream code layout unchanged)
+        applicationId "org.acreetionos.camera"
+        versionCode 1
+        versionName "1.0"
         minSdkVersion 23
         targetSdkVersion 36
         //compileSdkVersion 31 // needed to support appcompat:1.4.0 (which we need for emoji policy support, and not yet ready to target SDK 30)

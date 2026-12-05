@@ -1099,8 +1099,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         // if we change this, remember that any page linked to must abide by Google Play developer policies!
         // also if we change this method name or where it's located, remember to update the mention in
         // opencamera_source.txt
-        //return "https://opencamera.sourceforge.io/" + append;
-        return "https://opencamera.org.uk/" + append;
+        // Acreetion Camera fork: online help is the fork's public source repository
+        // (upstream help pages describe upstream Open Camera, not this fork).
+        return "https://github.com/spivanatalie64/acreetion-camera";
     }
 
     void launchOnlineHelp() {

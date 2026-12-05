@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <string name="app_name">Open Camera</string> <!-- shouldn't be translated, unless deemed appropriate e.g. alternative alphabets -->
+    <string name="app_name">Acreetion Camera</string> <!-- shouldn't be translated, unless deemed appropriate e.g. alternative alphabets -->
+    <!-- Acreetion Camera: GCam-style mode carousel labels -->
+    <string name="mode_carousel_night">Night</string>
+    <string name="mode_carousel_portrait">Portrait</string>
+    <string name="mode_carousel_photo">Photo</string>
+    <string name="mode_carousel_video">Video</string>
+    <string name="mode_carousel_panorama">Panorama</string>
+    <string name="mode_carousel_hdr">HDR</string>
     <string name="action_settings">Settings</string>
     <string name="action_popup">Popup settings</string>
     <string name="intro_ok">OK (This message won\'t show again)</string>
@@ -1061,8 +1068,8 @@
     <string name="preference_privacy_policy_text" translatable="false"> <!-- if changing this, remember to consider if the online privacy policy needs updating -->
         <!-- now interpreted as HTML so that we can have the mailto link, for the contact that's needed for Google Play policies! -->
         <!-- be careful of rewording/removing bits, as some things here may be required for Google Play policies -->
-        Open Camera is developed by Mark Harman.
-        &lt;br/&gt;Open Camera accesses camera sensor and microphone data to fulfil its purpose as a camera.
+        Acreetion Camera is developed by the AcreetionOS project, as a fork of Open Camera by Mark Harman.
+        &lt;br/&gt;Acreetion Camera accesses camera sensor and microphone data to fulfil its purpose as a camera.
         Microphone is also used for the optional \"Audio control\".
         &lt;br/&gt;Access to files is needed (at least for Android 9 and earlier) to save resultant files such as photos and videos to your device.
         &lt;br/&gt;Location permission is requested in order to deliver the optional geotagging features (for photos and videos,
@@ -1070,21 +1077,22 @@
         When relevant option(s) are enabled, your device location will be stored in photo/video/subtitle files.
         &lt;br/&gt;Bluetooth and Nearby Devices permissions are used to allow the optional feature to discover and connect to Bluetooth LE remote control devices.
         &lt;br/&gt;Resultant data such as photos or videos can be shared with
-        other apps if you use the share option in Open Camera, or when Open Camera is called by
+        other apps if you use the share option in Acreetion Camera, or when Acreetion Camera is called by
         another app on your device, or when you use the Storage Access Framework option to save
         to another app or service.
-        &lt;br/&gt;Data handling procedures, data retention and deletion policies: Open Camera
-        does not transmit personal or sensitive information to me.
+        &lt;br/&gt;Data handling procedures, data retention and deletion policies: Acreetion Camera
+        does not transmit personal or sensitive information to its developers. Acreetion Camera
+        contains no analytics and makes no network connections.
         &lt;br/&gt;Since Open Camera also uses operating system APIs, you should review relevant privacy policies
         such as for your device, manufacturer, operating system and/or Google accounts. For example:
         &lt;br/&gt;*Apps/services such as cloud services on your device may auto-upload photos and videos that are saved on your device.
-        &lt;br/&gt;If you have inquiries about my privacy policy, please contact me by email at
-        &lt;a href=\"mailto:mark.harman.apps@gmail.com?subject=Open%20Camera%20privacy%20policy\"&gt;mark.harman.apps@gmail.com&lt;/a&gt;.
+        &lt;br/&gt;If you have inquiries about this privacy policy, please open an issue at
+        &lt;a href=\"https://github.com/spivanatalie64/acreetion-camera/issues\"&gt;github.com/spivanatalie64/acreetion-camera&lt;/a&gt;.
     </string>
 
     <string name="preference_screen_licences" translatable="false">Open Source licences</string>
     <string name="preference_licence_open_camera" translatable="false">Open Camera</string>
-    <string name="preference_licence_open_camera_text" translatable="false">Open Camera is © 2013–2026 Mark Harman, released under the GPL v3 or later. Tap here for full licence text and terms of service.</string>
+    <string name="preference_licence_open_camera_text" translatable="false">Acreetion Camera is a fork of Open Camera. Open Camera is © 2013–2026 Mark Harman, released under the GPL v3 or later. Tap here for full licence text and terms of service.</string>
     <string name="preference_licence_androidx" translatable="false">AndroidX libraries</string>
     <string name="preference_licence_androidx_text" translatable="false">Open Camera uses the AndroidX/Jetpack libraries
         under the Apache license version 2.0. Tap here for full licence text.</string>
