@@ -1237,11 +1237,13 @@ public class MainUI {
             label.setTextSize(14);
             label.setTypeface(null, Typeface.BOLD);
             label.setSingleLine(true);
+            label.setGravity(android.view.Gravity.CENTER);
             label.setShadowLayer(2.0f, 0.0f, 1.0f, Color.BLACK);
             int padding_h = (int) (16 * scale + 0.5f);
             int padding_v = (int) (6 * scale + 0.5f);
             label.setPadding(padding_h, padding_v, padding_h, padding_v);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            // fixed label width so updateModeCarousel() can centre any entry exactly
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (96 * scale + 0.5f), LinearLayout.LayoutParams.WRAP_CONTENT);
             int margin = (int) (2 * scale + 0.5f);
             lp.setMargins(margin, margin, margin, margin);
             label.setLayoutParams(lp);
@@ -1254,6 +1256,23 @@ public class MainUI {
             entry.view = label;
             items.addView(label);
             carousel_entries.add(entry);
+        }
+        // Pad the strip by (viewport - label width)/2 so the first and last entries can
+        // also be scrolled to the centre, like the Pixel camera's mode strip.
+        final HorizontalScrollView carousel_scroller = main_activity.findViewById(R.id.mode_carousel);
+        if( carousel_scroller != null ) {
+            final LinearLayout items_ref = items;
+            items.post(new Runnable() {
+                @Override
+                public void run() {
+                    int viewport = carousel_scroller.getWidth();
+                    if( viewport > 0 ) {
+                        int label_w = (int) (96 * scale + 0.5f);
+                        int pad = Math.max((int) (16 * scale + 0.5f), (viewport - label_w) / 2);
+                        items_ref.setPadding(pad, 0, pad, 0);
+                    }
+                }
+            });
         }
     }
 
