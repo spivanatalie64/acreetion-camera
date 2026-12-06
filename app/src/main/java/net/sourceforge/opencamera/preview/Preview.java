@@ -685,6 +685,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             if( dist2 > tol*tol ) {
                 if( MyDebug.LOG )
                     Log.d(TAG, "touch was a swipe");
+                // Acreetion Camera 1.1: swipes are ignored for focus purposes, but
+                // the application uses them Pixel-style: horizontal swipes switch
+                // mode, a downward swipe opens the quick settings sheet.
+                applicationInterface.onPreviewSwipe(diff_x, diff_y);
                 return true;
             }
         }
@@ -755,6 +759,9 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                     this.focus_area_time = System.currentTimeMillis();
                     this.focus_camera_x = focus_x;
                     this.focus_camera_y = focus_y;
+                    // Acreetion Camera 1.1: let the application show its Pixel-style
+                    // exposure slider next to the new focus reticle
+                    applicationInterface.onTapToFocus();
                 }
                 else {
                     if( MyDebug.LOG )

@@ -194,14 +194,17 @@
         android:onClick="clickedSettings"
         />
 
+    <!-- Acreetion Camera 1.1: this button is now the Pixel-style top-bar chevron;
+         it opens the quick settings sheet (MainUI.toggleQuickSettings via
+         clickedPopupSettings), not the old popup view. -->
     <ImageButton
         android:id="@+id/popup"
         android:layout_width="@dimen/onscreen_button_size"
         android:layout_height="@dimen/onscreen_button_size"
         android:padding="10dp"
         android:scaleType="fitCenter"
-        android:contentDescription="@string/action_popup"
-        app:srcCompat="@drawable/popup"
+        android:contentDescription="@string/pixel_quick_settings"
+        app:srcCompat="@drawable/ic_pixel_chevron_down"
         android:background="@color/icons_background"
         android:backgroundTint="@color/icons_background_tint"
         android:backgroundTintMode="src_in"
@@ -675,5 +678,37 @@
             android:paddingRight="16dp"
             />
     </HorizontalScrollView>
+
+    <!-- Acreetion Camera 1.1: Pixel-style zoom chips (0.6x / 1x / 2x / 5x), built
+         and positioned programmatically in MainUI; only shown when the device
+         exposes more than one of those zoom ratios. -->
+    <LinearLayout
+        android:id="@+id/zoom_chips"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_horizontal"
+        android:visibility="gone"
+        />
+
+    <!-- Acreetion Camera 1.1: quick settings sheet. The scrim dims the preview;
+         the panel holds the tile grid + "More settings" footer. Both are built /
+         positioned / shown programmatically in MainUI. -->
+    <View
+        android:id="@+id/quick_settings_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#80000000"
+        android:visibility="gone"
+        />
+
+    <LinearLayout
+        android:id="@+id/quick_settings_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/quick_settings_panel_background"
+        android:visibility="gone"
+        />
 
 </RelativeLayout>

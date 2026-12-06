@@ -210,6 +210,8 @@ public interface ApplicationInterface {
     // methods that transmit information/events (up to the Application whether to do anything or not)
     void cameraSetup(); // called when the camera is (re-)set up - should update UI elements/parameters that depend on camera settings
     void touchEvent(MotionEvent event);
+    void onPreviewSwipe(float diff_x, float diff_y); // Acreetion Camera 1.1: a swipe on the preview (which Preview otherwise ignores); diffs are in preview-view pixels from touch-down to touch-up
+    void onTapToFocus(); // Acreetion Camera 1.1: a tap just set a focus/metering area; the application may show focus-related UI (the Pixel-style exposure slider)
     void startingVideo(); // called just before video recording starts
     void startedVideo(); // called just after video recording starts
     void stoppingVideo(); // called just before video recording stops; note that if startingVideo() is called but then video recording fails to start, this method will still be called, but startedVideo() and stoppedVideo() won't be called

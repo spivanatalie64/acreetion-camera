@@ -2,13 +2,53 @@
 <resources>
 
     <string name="app_name">Acreetion Camera</string> <!-- shouldn't be translated, unless deemed appropriate e.g. alternative alphabets -->
-    <!-- Acreetion Camera: GCam-style mode carousel labels -->
-    <string name="mode_carousel_night">Night</string>
+    <!-- Acreetion Camera: Pixel-style mode carousel labels. Per Natalie's direction
+         (2026-12-05) the labels are Pixel Camera's own, including "Night Sight";
+         which modes appear at all is still decided purely by the real capability
+         checks (vendor night extension or multi-frame noise reduction for
+         Night Sight, EXTENSION_BOKEH for Portrait, and so on). -->
+    <string name="mode_carousel_night">Night Sight</string>
     <string name="mode_carousel_portrait">Portrait</string>
     <string name="mode_carousel_photo">Photo</string>
     <string name="mode_carousel_video">Video</string>
     <string name="mode_carousel_panorama">Panorama</string>
     <string name="mode_carousel_hdr">HDR</string>
+
+    <!-- Acreetion Camera 1.1: Pixel-style settings screen + quick settings sheet -->
+    <string name="pixel_settings_title">Settings</string>
+    <string name="pixel_more_settings">More settings</string>
+    <string name="pixel_section_general">General</string>
+    <string name="pixel_section_photo">Photo</string>
+    <string name="pixel_section_video">Video</string>
+    <string name="pixel_section_advanced">Advanced</string>
+    <string name="pixel_section_about">About</string>
+    <string name="pixel_setting_location">Save location</string>
+    <string name="pixel_setting_location_sub">Add location to photos and videos</string>
+    <string name="pixel_setting_grid">Grid type</string>
+    <string name="pixel_setting_sounds">Camera sounds</string>
+    <string name="pixel_setting_storage">Storage location</string>
+    <string name="pixel_setting_photo_resolution">Photo resolution</string>
+    <string name="pixel_setting_timer">Timer</string>
+    <string name="pixel_setting_flash">Flash</string>
+    <string name="pixel_setting_face_detection">Face detection</string>
+    <string name="pixel_setting_video_resolution">Video resolution</string>
+    <string name="pixel_setting_video_stabilization">Video stabilization</string>
+    <string name="pixel_setting_photo_mode">Photo mode</string>
+    <string name="pixel_setting_photo_mode_sub">All capture modes supported on this device</string>
+    <string name="pixel_setting_version">Version</string>
+    <string name="pixel_setting_about_app">About Acreetion Camera</string>
+    <string name="pixel_setting_licenses">Open source licenses</string>
+    <string name="pixel_about_text">Acreetion Camera 1.1\n\nBased on Open Camera 1.56.2 by Mark Harman, licensed under the GNU General Public License v3.0 (GPL-3.0).\n\nAcreetion Camera is a fork of Open Camera. The Pixel-style interface is an original re-creation of a layout; no Google code or assets are included. Modes appear only when this device has the real capability behind them: Night Sight uses the vendor night camera extension when the device exposes one, or multi-frame noise reduction; Portrait uses the vendor bokeh extension only.</string>
+    <string name="pixel_licenses_text">Open Camera 1.56.2 -- GNU General Public License v3.0 (GPL-3.0)\nCopyright Mark Harman and contributors.\n\nAndroidX libraries -- Apache License 2.0\nCopyright The Android Open Source Project.\n\nMaterial Design icons -- Apache License 2.0\nCopyright Google LLC.\n\nFull license texts ship with the source code of Acreetion Camera (public repository: github.com/spivanatalie64/acreetion-camera).</string>
+    <string name="pixel_tile_flash">Flash</string>
+    <string name="pixel_tile_timer">Timer</string>
+    <string name="pixel_tile_night">Night Sight</string>
+    <string name="pixel_tile_grid">Grid</string>
+    <string name="pixel_tile_location">Location</string>
+    <string name="pixel_tile_face">Face detection</string>
+    <string name="pixel_tile_stabilization">Stabilization</string>
+    <string name="pixel_tile_resolution">Resolution</string>
+    <string name="pixel_quick_settings">Quick settings</string>
     <string name="action_settings">Settings</string>
     <string name="action_popup">Popup settings</string>
     <string name="intro_ok">OK (This message won\'t show again)</string>

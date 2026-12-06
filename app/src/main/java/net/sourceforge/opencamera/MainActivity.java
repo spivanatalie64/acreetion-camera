@@ -256,7 +256,33 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         super.onCreate(savedInstanceState);
 
         setContentView(R.layout.activity_main);
-        PreferenceManager.setDefaultValues(this, R.xml.preferences, false); // initialise any unset preferences to their default values
+        // Acreetion Camera 1.1: the old settings preference XML (which
+        // setDefaultValues() read) is removed along with the old settings UI.
+        // The only defaults it actually supplied are written here instead,
+        // only when unset - the same semantics setDefaultValues(..., false) had.
+        {
+            SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+            SharedPreferences.Editor editor = sharedPreferences.edit();
+            boolean changed = false;
+            if( !sharedPreferences.contains(PreferenceKeys.FaceDetectionPreferenceKey) ) {
+                editor.putBoolean(PreferenceKeys.FaceDetectionPreferenceKey, false);
+                changed = true;
+            }
+            if( !sharedPreferences.contains(PreferenceKeys.TimerPreferenceKey) ) {
+                editor.putString(PreferenceKeys.TimerPreferenceKey, "0");
+                changed = true;
+            }
+            if( !sharedPreferences.contains(PreferenceKeys.RepeatModePreferenceKey) ) {
+                editor.putString(PreferenceKeys.RepeatModePreferenceKey, "1");
+                changed = true;
+            }
+            if( !sharedPreferences.contains(PreferenceKeys.RepeatIntervalPreferenceKey) ) {
+                editor.putString(PreferenceKeys.RepeatIntervalPreferenceKey, "0");
+                changed = true;
+            }
+            if( changed )
+                editor.apply();
+        }
         if( MyDebug.LOG )
             Log.d(TAG, "onCreate: time after setting default preference values: " + (System.currentTimeMillis() - debug_time));
 
@@ -2886,7 +2912,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
         showPreview(false);
         setWindowFlagsForSettings(); // important to do after passing camera info into bundle, since this will close the camera
-        MyPreferenceFragment fragment = new MyPreferenceFragment();
+        // Acreetion Camera 1.1: the Pixel-style settings screen replaces the old
+        // preference-tree fragment (removed); it receives the same bundle and
+        // runs the same settingsClosing() path when it goes away
+        PixelSettingsFragment fragment = new PixelSettingsFragment();
         fragment.setArguments(bundle);
         // use commitAllowingStateLoss() instead of commit(), does to "java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState" crash seen on Google Play
         // see http://stackoverflow.com/questions/7575921/illegalstateexception-can-not-perform-this-action-after-onsaveinstancestate-wit
@@ -3148,8 +3177,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         preview.reopenCamera();
     }
 
-    public MyPreferenceFragment getPreferenceFragment() {
-        return (MyPreferenceFragment)getFragmentManager().findFragmentByTag("PREFERENCE_FRAGMENT");
+    public android.app.Fragment getPreferenceFragment() {
+        // Acreetion Camera 1.1: the fragment under this tag is now the
+        // PixelSettingsFragment; only its presence matters to callers
+        return getFragmentManager().findFragmentByTag("PREFERENCE_FRAGMENT");
     }
 
     private boolean settingsIsOpen() {
@@ -3209,8 +3240,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         public void handleOnBackPressed() {
             if( MyDebug.LOG )
                 Log.d(TAG, "PopupOnBackPressedCallback.handleOnBackPressed");
-            if( popupIsOpen() ) {
+            if( popupIsOpen() || mainUI.quickSettingsIsOpen() ) {
                 // close popup will disable the PopupOnBackPressedCallback, so no need to do it here
+                // Acreetion Camera 1.1: also fires for the quick settings sheet;
+                // MainUI.closePopup() closes the sheet as well
                 closePopup();
             }
             else {

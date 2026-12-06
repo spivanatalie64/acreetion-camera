@@ -85,6 +85,31 @@ public class MainUI {
     // Acreetion Camera: entries currently shown in the GCam-style mode carousel
     private final List<CarouselEntry> carousel_entries = new ArrayList<>();
 
+    // Acreetion Camera 1.1: Pixel-style additions - zoom chips above the carousel,
+    // the quick settings sheet (replaces the old popup view as the chevron's
+    // target), and the tap-to-focus exposure slider.
+    private static class ZoomChip {
+        final float ratio;
+        final String label;
+        TextView view;
+        ZoomChip(float ratio, String label) {
+            this.ratio = ratio;
+            this.label = label;
+        }
+    }
+    private final List<ZoomChip> zoom_chips = new ArrayList<>();
+    private boolean quick_settings_open = false;
+    private final List<LinearLayout> quick_settings_rows = new ArrayList<>();
+    private int quick_settings_tiles_in_row = 0;
+    private SeekBar focus_exposure_slider;
+    private final Handler focus_slider_handler = new Handler();
+    private final Runnable focus_slider_hide_runnable = new Runnable() {
+        @Override
+        public void run() {
+            hideFocusExposureSlider();
+        }
+    };
+
     private boolean keydown_volume_up;
     private boolean keydown_volume_down;
 
@@ -753,6 +778,48 @@ public class MainUI {
             view.setLayoutParams(layoutParams);
             setViewRotation(view, ui_rotation);
 
+            // Acreetion Camera 1.1: zoom chips sit above the mode carousel,
+            // centred on the shutter like the carousel is
+            view = main_activity.findViewById(R.id.zoom_chips);
+            layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
+            layoutParams.addRule(align_parent_left, 0);
+            layoutParams.addRule(align_parent_right, 0);
+            layoutParams.addRule(align_parent_top, 0);
+            layoutParams.addRule(align_parent_bottom, 0);
+            layoutParams.addRule(above, 0);
+            layoutParams.addRule(below, 0);
+            layoutParams.addRule(left_of, R.id.mode_carousel);
+            layoutParams.addRule(right_of, 0);
+            layoutParams.addRule(center_horizontal, 0);
+            layoutParams.addRule(center_vertical, RelativeLayout.TRUE);
+            layoutParams.width = system_orientation_portrait ? RelativeLayout.LayoutParams.MATCH_PARENT : (int) (320 * scale + 0.5f);
+            layoutParams.height = RelativeLayout.LayoutParams.WRAP_CONTENT;
+            {
+                int chips_gap = (int) (4 * scale + 0.5f); // convert dps to pixels
+                setMarginsForSystemUI(layoutParams, 0, 0, chips_gap, 0);
+            }
+            view.setLayoutParams(layoutParams);
+            setViewRotation(view, ui_rotation);
+
+            // Acreetion Camera 1.1: the quick settings panel hangs from the top
+            // of the screen, below the top bar (the margin leaves the top bar
+            // visible, as in the Pixel camera); the scrim fills the screen and
+            // needs no positioning
+            view = main_activity.findViewById(R.id.quick_settings_panel);
+            layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
+            layoutParams.addRule(RelativeLayout.ALIGN_PARENT_TOP, RelativeLayout.TRUE);
+            layoutParams.addRule(RelativeLayout.ALIGN_PARENT_LEFT, RelativeLayout.TRUE);
+            layoutParams.addRule(RelativeLayout.ALIGN_PARENT_RIGHT, RelativeLayout.TRUE);
+            layoutParams.width = RelativeLayout.LayoutParams.MATCH_PARENT;
+            layoutParams.height = RelativeLayout.LayoutParams.WRAP_CONTENT;
+            {
+                // plain window-coordinate margin: the panel is not part of the
+                // rotated icon system, it always hangs from the window's top edge
+                int top_bar_gap = (int) (56 * scale + 0.5f); // convert dps to pixels
+                layoutParams.setMargins(0, top_bar_gap, 0, 0);
+            }
+            view.setLayoutParams(layoutParams);
+
             view = main_activity.findViewById(R.id.zoom_seekbar);
             layoutParams = (RelativeLayout.LayoutParams)view.getLayoutParams();
             // align close to the edge of screen
@@ -1163,6 +1230,8 @@ public class MainUI {
             // checks it makes are only valid once a camera is open).
             rebuildModeCarousel();
             updateModeCarousel();
+            // Acreetion Camera 1.1: same reasoning for the zoom chips
+            rebuildZoomChips();
         }
     }
 
@@ -1336,6 +1405,14 @@ public class MainUI {
             return;
         }
 
+        applyCarouselEntry(entry);
+    }
+
+    // Acreetion Camera 1.1: the photo-mode application half of a carousel click,
+    // extracted so the quick settings tiles and the preview swipe gesture apply
+    // modes through exactly the same path.
+    private void applyCarouselEntry(CarouselEntry entry) {
+        Preview preview = main_activity.getPreview();
         // photo mode entry: the same preference + re-setup path as
         // PopupView.changePhotoMode
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(main_activity);
@@ -1366,6 +1443,672 @@ public class MainUI {
             main_activity.updateForSettings(true, done_dialog ? null : entry.label, false, true);
         }
         updateModeCarousel();
+    }
+
+    private CarouselEntry findCarouselEntry(MyApplicationInterface.PhotoMode photo_mode) {
+        for(CarouselEntry entry : carousel_entries) {
+            if( entry.photo_mode == photo_mode )
+                return entry;
+        }
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Acreetion Camera 1.1: Pixel-style zoom chips
+    //
+    // Chips for the fixed zoom ratios the Pixel camera shows (0.6x / 1x / 2x /
+    // 5x). A chip is only built when that ratio lies inside the zoom range the
+    // current camera actually exposes, and the whole row stays hidden unless at
+    // least two chips qualify - so the row never advertises a zoom the device
+    // cannot do. Tapping a chip zooms to the supported zoom step nearest the
+    // chip's ratio, through Preview.zoomTo().
+    private void rebuildZoomChips() {
+        LinearLayout chips_view = main_activity.findViewById(R.id.zoom_chips);
+        if( chips_view == null )
+            return;
+        chips_view.removeAllViews();
+        zoom_chips.clear();
+
+        Preview preview = main_activity.getPreview();
+        if( preview == null || preview.getCameraController() == null || !preview.supportsZoom() ) {
+            chips_view.setVisibility(View.GONE);
+            return;
+        }
+        float min_ratio = preview.getMinZoomRatio();
+        float max_ratio = preview.getMaxZoomRatio();
+        if( MyDebug.LOG )
+            Log.d(TAG, "rebuildZoomChips: min " + min_ratio + " max " + max_ratio);
+        if( max_ratio <= min_ratio ) {
+            chips_view.setVisibility(View.GONE);
+            return;
+        }
+        final float [] targets = {0.6f, 1.0f, 2.0f, 5.0f};
+        final String [] labels = {"0.6", "1x", "2", "5"};
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        for(int i=0;i<targets.length;i++) {
+            final float target = targets[i];
+            if( target < min_ratio - 0.01f || target > max_ratio + 0.01f )
+                continue;
+            final ZoomChip chip = new ZoomChip(target, labels[i]);
+            TextView view = new TextView(main_activity);
+            view.setText(chip.label);
+            view.setContentDescription(chip.label + "x zoom");
+            view.setTextColor(Color.WHITE);
+            view.setTextSize(13);
+            view.setTypeface(null, Typeface.BOLD);
+            view.setSingleLine(true);
+            view.setGravity(android.view.Gravity.CENTER);
+            int pad_h = (int) (10 * scale + 0.5f);
+            int pad_v = (int) (5 * scale + 0.5f);
+            view.setPadding(pad_h, pad_v, pad_h, pad_v);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            int margin = (int) (3 * scale + 0.5f);
+            lp.setMargins(margin, 0, margin, 0);
+            view.setLayoutParams(lp);
+            view.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onZoomChipClicked(chip);
+                }
+            });
+            chip.view = view;
+            chips_view.addView(view);
+            zoom_chips.add(chip);
+        }
+        if( zoom_chips.size() < 2 ) {
+            chips_view.setVisibility(View.GONE);
+            zoom_chips.clear();
+            return;
+        }
+        chips_view.setVisibility(View.VISIBLE);
+        updateZoomChips();
+    }
+
+    private void updateZoomChips() {
+        if( zoom_chips.isEmpty() )
+            return;
+        Preview preview = main_activity.getPreview();
+        if( preview == null )
+            return;
+        float current = preview.getZoomRatio();
+        ZoomChip nearest = null;
+        float nearest_diff = Float.MAX_VALUE;
+        for(ZoomChip chip : zoom_chips) {
+            float diff = Math.abs(chip.ratio - current);
+            if( diff < nearest_diff ) {
+                nearest_diff = diff;
+                nearest = chip;
+            }
+        }
+        for(ZoomChip chip : zoom_chips) {
+            if( chip.view == null )
+                continue;
+            boolean is_selected = chip == nearest && nearest_diff < 0.15f;
+            chip.view.setBackgroundResource(is_selected ? R.drawable.zoom_chip_background_selected : R.drawable.zoom_chip_background);
+            chip.view.setTextColor(is_selected ? Color.BLACK : Color.WHITE);
+        }
+    }
+
+    private void onZoomChipClicked(ZoomChip chip) {
+        Preview preview = main_activity.getPreview();
+        if( preview == null || preview.getCameraController() == null )
+            return;
+        // zoom to the supported zoom step nearest the chip's ratio
+        int best_index = 0;
+        float best_diff = Float.MAX_VALUE;
+        for(int i=0;i<=preview.getMaxZoom();i++) {
+            float diff = Math.abs(preview.getZoomRatio(i) - chip.ratio);
+            if( diff < best_diff ) {
+                best_diff = diff;
+                best_index = i;
+            }
+        }
+        preview.zoomTo(best_index, true, false);
+        updateZoomChips();
+    }
+
+    // -------------------------------------------------------------------------
+    // Acreetion Camera 1.1: preview swipe gestures (Pixel-style)
+    //
+    // Preview.touchEvent() ignores swipes for focus; it now also reports them
+    // here. A horizontal swipe moves one step along the mode carousel (through
+    // the same entry-click path as tapping the carousel); a downward swipe
+    // opens the quick settings sheet.
+    public void onPreviewSwipe(float diff_x, float diff_y) {
+        if( quick_settings_open )
+            return;
+        Preview preview = main_activity.getPreview();
+        if( preview == null )
+            return;
+        if( preview.isVideoRecording() || main_activity.getApplicationInterface().getGyroSensor().isRecording() )
+            return;
+        float adx = Math.abs(diff_x);
+        float ady = Math.abs(diff_y);
+        if( adx > ady ) {
+            if( carousel_entries.isEmpty() )
+                return;
+            // find the currently selected entry, using the same selection rules
+            // as updateModeCarousel()
+            boolean in_video = preview.isVideo();
+            MyApplicationInterface.PhotoMode current_mode = main_activity.getApplicationInterface().getPhotoMode();
+            int current_index = -1;
+            for(int i=0;i<carousel_entries.size();i++) {
+                CarouselEntry entry = carousel_entries.get(i);
+                boolean is_selected;
+                if( entry.is_video ) {
+                    is_selected = in_video;
+                }
+                else if( in_video ) {
+                    is_selected = false;
+                }
+                else if( entry.photo_mode == MyApplicationInterface.PhotoMode.NoiseReduction || entry.photo_mode == MyApplicationInterface.PhotoMode.X_Night ) {
+                    is_selected = current_mode == MyApplicationInterface.PhotoMode.NoiseReduction || current_mode == MyApplicationInterface.PhotoMode.X_Night;
+                }
+                else {
+                    is_selected = entry.photo_mode == current_mode;
+                }
+                if( is_selected ) {
+                    current_index = i;
+                    break;
+                }
+            }
+            if( current_index < 0 )
+                return;
+            // swiping left moves to the next mode, swiping right to the previous
+            int target_index = current_index + (diff_x < 0 ? 1 : -1);
+            if( target_index < 0 || target_index >= carousel_entries.size() )
+                return;
+            onCarouselEntryClicked(carousel_entries.get(target_index));
+        }
+        else if( diff_y > 0 ) {
+            openQuickSettings();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Acreetion Camera 1.1: quick settings sheet
+    //
+    // Pixel-style panel over a dimmed preview, opened from the top-bar chevron
+    // or a downward swipe on the preview. Tiles are rebuilt on every open so
+    // their states are current, and a tile exists only when the capability
+    // behind it is real on this device. Every tile writes the same preference
+    // the old settings/popup used, so the engine behaviour is identical.
+    public boolean quickSettingsIsOpen() {
+        return quick_settings_open;
+    }
+
+    public void toggleQuickSettings() {
+        if( quick_settings_open )
+            closeQuickSettings();
+        else
+            openQuickSettings();
+    }
+
+    public void openQuickSettings() {
+        if( quick_settings_open )
+            return;
+        Preview preview = main_activity.getPreview();
+        if( preview == null || preview.getCameraController() == null )
+            return;
+        if( preview.isPreviewStarting() )
+            return; // as with the legacy popup: don't open while the preview is starting
+        buildQuickSettings();
+        View scrim = main_activity.findViewById(R.id.quick_settings_scrim);
+        View panel = main_activity.findViewById(R.id.quick_settings_panel);
+        if( scrim == null || panel == null )
+            return;
+        scrim.setVisibility(View.VISIBLE);
+        panel.setVisibility(View.VISIBLE);
+        panel.setTranslationY(-panel.getHeight());
+        panel.animate().translationY(0).setDuration(200).start();
+        quick_settings_open = true;
+        main_activity.enablePopupOnBackPressedCallback(true); // back closes the sheet, as it did the popup
+    }
+
+    public void closeQuickSettings() {
+        if( !quick_settings_open )
+            return;
+        quick_settings_open = false;
+        main_activity.enablePopupOnBackPressedCallback(false);
+        View scrim = main_activity.findViewById(R.id.quick_settings_scrim);
+        final View panel = main_activity.findViewById(R.id.quick_settings_panel);
+        if( scrim != null )
+            scrim.setVisibility(View.GONE);
+        if( panel != null ) {
+            panel.animate().translationY(-panel.getHeight()).setDuration(150).withEndAction(new Runnable() {
+                @Override
+                public void run() {
+                    panel.setVisibility(View.GONE);
+                    panel.setTranslationY(0);
+                }
+            }).start();
+        }
+    }
+
+    private interface QuickTileState {
+        // returns {label, state_text, is_on} for a tile, read fresh from the engine/prefs
+        String [] get();
+    }
+
+    private void addQuickTile(LinearLayout row, int icon_res, final QuickTileState state, final View.OnClickListener on_click) {
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        LinearLayout tile = new LinearLayout(main_activity);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams tile_lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        tile.setLayoutParams(tile_lp);
+
+        final ImageButton button = new ImageButton(main_activity);
+        int button_size = (int) (56 * scale + 0.5f);
+        LinearLayout.LayoutParams button_lp = new LinearLayout.LayoutParams(button_size, button_size);
+        button.setLayoutParams(button_lp);
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        button.setImageResource(icon_res);
+        button.setBackgroundResource(R.drawable.pixel_tile_circle_off);
+
+        final TextView label_view = new TextView(main_activity);
+        label_view.setTextColor(Color.WHITE);
+        label_view.setTextSize(12);
+        label_view.setGravity(android.view.Gravity.CENTER);
+        label_view.setSingleLine(false);
+        LinearLayout.LayoutParams label_lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        label_lp.topMargin = (int) (6 * scale + 0.5f);
+        label_view.setLayoutParams(label_lp);
+
+        final String [] state_values = state.get();
+        button.setContentDescription(state_values[0] + " " + state_values[1]);
+        button.setBackgroundResource(state_values[2].equals("on") ? R.drawable.pixel_tile_circle_on : R.drawable.pixel_tile_circle_off);
+        label_view.setText(state_values[0] + "\n" + state_values[1]);
+
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                on_click.onClick(v);
+                // refresh this tile's state in place
+                String [] new_values = state.get();
+                button.setContentDescription(new_values[0] + " " + new_values[1]);
+                button.setBackgroundResource(new_values[2].equals("on") ? R.drawable.pixel_tile_circle_on : R.drawable.pixel_tile_circle_off);
+                label_view.setText(new_values[0] + "\n" + new_values[1]);
+            }
+        });
+
+        tile.addView(button);
+        tile.addView(label_view);
+        row.addView(tile);
+    }
+
+    /** Returns the current quick-settings tile row, starting a new row of four
+     * when the previous one is full.
+     */
+    private LinearLayout nextQuickTileRow() {
+        LinearLayout panel = main_activity.findViewById(R.id.quick_settings_panel);
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        if( quick_settings_rows.isEmpty() || quick_settings_tiles_in_row >= 4 ) {
+            LinearLayout row = new LinearLayout(main_activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams row_lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            row_lp.topMargin = (int) (14 * scale + 0.5f);
+            row.setLayoutParams(row_lp);
+            panel.addView(row);
+            quick_settings_rows.add(row);
+            quick_settings_tiles_in_row = 0;
+        }
+        quick_settings_tiles_in_row++;
+        return quick_settings_rows.get(quick_settings_rows.size()-1);
+    }
+
+    private String flashStateText(String flash_value) {
+        switch( flash_value ) {
+            case "flash_off": return main_activity.getResources().getString(R.string.off);
+            case "flash_auto": return "Auto";
+            case "flash_on": return main_activity.getResources().getString(R.string.on);
+            case "flash_torch": return "Torch";
+            case "flash_red_eye": return "Red-eye";
+            default: return flash_value;
+        }
+    }
+
+    private void buildQuickSettings() {
+        final LinearLayout panel = main_activity.findViewById(R.id.quick_settings_panel);
+        if( panel == null )
+            return;
+        panel.removeAllViews();
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        final Preview preview = main_activity.getPreview();
+        final SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(main_activity);
+
+        // scrim closes the sheet on tap
+        View scrim = main_activity.findViewById(R.id.quick_settings_scrim);
+        if( scrim != null ) {
+            scrim.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    closeQuickSettings();
+                }
+            });
+        }
+
+        // tiles are laid out in rows of four
+        quick_settings_rows.clear();
+        quick_settings_tiles_in_row = 0;
+
+        // Flash - cycles the supported flash values, like the on-screen button
+        if( preview.supportsFlash() ) {
+            addQuickTile(nextQuickTileRow(), R.drawable.flash_on, new QuickTileState() {
+                @Override
+                public String [] get() {
+                    String value = preview.getCurrentFlashValue();
+                    return new String[]{main_activity.getResources().getString(R.string.pixel_tile_flash), flashStateText(value), value.equals("flash_off") ? "off" : "on"};
+                }
+            }, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    preview.cycleFlash(true, true);
+                }
+            });
+        }
+
+        // Timer - cycles Off / 3s / 10s, Pixel's choices
+        addQuickTile(nextQuickTileRow(), R.drawable.ic_timer_white_48dp, new QuickTileState() {
+            @Override
+            public String [] get() {
+                String value = sharedPreferences.getString(PreferenceKeys.TimerPreferenceKey, "0");
+                String text = value.equals("0") ? main_activity.getResources().getString(R.string.off) : value + "s";
+                return new String[]{main_activity.getResources().getString(R.string.pixel_tile_timer), text, value.equals("0") ? "off" : "on"};
+            }
+        }, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String value = sharedPreferences.getString(PreferenceKeys.TimerPreferenceKey, "0");
+                String next = value.equals("0") ? "3" : value.equals("3") ? "10" : "0";
+                SharedPreferences.Editor editor = sharedPreferences.edit();
+                editor.putString(PreferenceKeys.TimerPreferenceKey, next);
+                editor.apply();
+            }
+        });
+
+        // Night Sight - only when a real night capability exists; toggles between
+        // the night photo mode and Standard, through the carousel's own path
+        final CarouselEntry night_entry = findCarouselEntry(MyApplicationInterface.PhotoMode.X_Night) != null ? findCarouselEntry(MyApplicationInterface.PhotoMode.X_Night) : findCarouselEntry(MyApplicationInterface.PhotoMode.NoiseReduction);
+        if( night_entry != null ) {
+            addQuickTile(nextQuickTileRow(), R.drawable.ic_pixel_moon, new QuickTileState() {
+                @Override
+                public String [] get() {
+                    MyApplicationInterface.PhotoMode mode = main_activity.getApplicationInterface().getPhotoMode();
+                    boolean on = mode == MyApplicationInterface.PhotoMode.X_Night || mode == MyApplicationInterface.PhotoMode.NoiseReduction;
+                    return new String[]{main_activity.getResources().getString(R.string.pixel_tile_night), on ? main_activity.getResources().getString(R.string.on) : main_activity.getResources().getString(R.string.off), on ? "on" : "off"};
+                }
+            }, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    MyApplicationInterface.PhotoMode mode = main_activity.getApplicationInterface().getPhotoMode();
+                    boolean on = mode == MyApplicationInterface.PhotoMode.X_Night || mode == MyApplicationInterface.PhotoMode.NoiseReduction;
+                    if( on ) {
+                        CarouselEntry std = findCarouselEntry(MyApplicationInterface.PhotoMode.Standard);
+                        if( std != null )
+                            applyCarouselEntry(std);
+                    }
+                    else {
+                        applyCarouselEntry(night_entry);
+                    }
+                    updateZoomChips();
+                }
+            });
+        }
+
+        // Grid - cycles the composition grids
+        addQuickTile(nextQuickTileRow(), R.drawable.ic_pixel_grid, new QuickTileState() {
+            @Override
+            public String [] get() {
+                String value = sharedPreferences.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none");
+                String text;
+                switch( value ) {
+                    case "preference_grid_3x3": text = "3x3"; break;
+                    case "preference_grid_phi_3x3": text = "Phi 3x3"; break;
+                    case "preference_grid_crosshair": text = "Crosshair"; break;
+                    case "preference_grid_none": text = main_activity.getResources().getString(R.string.off); break;
+                    default: text = main_activity.getResources().getString(R.string.on); break;
+                }
+                return new String[]{main_activity.getResources().getString(R.string.pixel_tile_grid), text, value.equals("preference_grid_none") ? "off" : "on"};
+            }
+        }, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String [] cycle = {"preference_grid_none", "preference_grid_3x3", "preference_grid_phi_3x3", "preference_grid_crosshair"};
+                String value = sharedPreferences.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none");
+                int index = 0;
+                for(int i=0;i<cycle.length;i++) {
+                    if( cycle[i].equals(value) )
+                        index = i;
+                }
+                SharedPreferences.Editor editor = sharedPreferences.edit();
+                editor.putString(PreferenceKeys.ShowGridPreferenceKey, cycle[(index+1) % cycle.length]);
+                editor.apply();
+                main_activity.getApplicationInterface().getDrawPreview().updateSettings(); // the grid is cached in DrawPreview
+            }
+        });
+
+        // Location (geotagging)
+        addQuickTile(nextQuickTileRow(), R.drawable.ic_pixel_location, new QuickTileState() {
+            @Override
+            public String [] get() {
+                boolean on = sharedPreferences.getBoolean(PreferenceKeys.LocationPreferenceKey, false);
+                return new String[]{main_activity.getResources().getString(R.string.pixel_tile_location), on ? main_activity.getResources().getString(R.string.on) : main_activity.getResources().getString(R.string.off), on ? "on" : "off"};
+            }
+        }, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = sharedPreferences.getBoolean(PreferenceKeys.LocationPreferenceKey, false);
+                SharedPreferences.Editor editor = sharedPreferences.edit();
+                editor.putBoolean(PreferenceKeys.LocationPreferenceKey, !on);
+                editor.apply();
+                if( !on ) {
+                    // enabling: start the location listener (requests permission if needed)
+                    main_activity.initLocation();
+                }
+            }
+        });
+
+        // Face detection - only when supported; mirrors the on-screen button
+        if( preview.supportsFaceDetection() ) {
+            addQuickTile(nextQuickTileRow(), R.drawable.ic_face_white_48dp, new QuickTileState() {
+                @Override
+                public String [] get() {
+                    boolean on = sharedPreferences.getBoolean(PreferenceKeys.FaceDetectionPreferenceKey, false);
+                    return new String[]{main_activity.getResources().getString(R.string.pixel_tile_face), on ? main_activity.getResources().getString(R.string.on) : main_activity.getResources().getString(R.string.off), on ? "on" : "off"};
+                }
+            }, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean on = sharedPreferences.getBoolean(PreferenceKeys.FaceDetectionPreferenceKey, false);
+                    SharedPreferences.Editor editor = sharedPreferences.edit();
+                    editor.putBoolean(PreferenceKeys.FaceDetectionPreferenceKey, !on);
+                    editor.apply();
+                    main_activity.reopenCamera(true); // face detection is set up with the camera, as for the on-screen button
+                }
+            });
+        }
+
+        // Video stabilization - only when supported
+        if( preview.supportsVideoStabilization() ) {
+            addQuickTile(nextQuickTileRow(), R.drawable.ic_pixel_stabilization, new QuickTileState() {
+                @Override
+                public String [] get() {
+                    boolean on = sharedPreferences.getBoolean(PreferenceKeys.VideoStabilizationPreferenceKey, false);
+                    return new String[]{main_activity.getResources().getString(R.string.pixel_tile_stabilization), on ? main_activity.getResources().getString(R.string.on) : main_activity.getResources().getString(R.string.off), on ? "on" : "off"};
+                }
+            }, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean on = sharedPreferences.getBoolean(PreferenceKeys.VideoStabilizationPreferenceKey, false);
+                    SharedPreferences.Editor editor = sharedPreferences.edit();
+                    editor.putBoolean(PreferenceKeys.VideoStabilizationPreferenceKey, !on);
+                    editor.apply();
+                }
+            });
+        }
+
+        // Resolution - cycles the photo resolutions this camera exposes; changing
+        // it re-sets up the camera, so the sheet closes (as settings changes do)
+        if( !preview.isVideo() ) {
+            addQuickTile(nextQuickTileRow(), R.drawable.ic_pixel_image, new QuickTileState() {
+                @Override
+                public String [] get() {
+                    CameraController.Size size = preview.getCurrentPictureSize();
+                    String text = size == null ? "" : size.width + "x" + size.height;
+                    return new String[]{main_activity.getResources().getString(R.string.pixel_tile_resolution), text, "on"};
+                }
+            }, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    List<CameraController.Size> sizes = preview.getSupportedPictureSizes(false);
+                    CameraController.Size current = preview.getCurrentPictureSize();
+                    if( sizes == null || sizes.isEmpty() || current == null )
+                        return;
+                    int index = -1;
+                    for(int i=0;i<sizes.size();i++) {
+                        if( sizes.get(i).width == current.width && sizes.get(i).height == current.height ) {
+                            index = i;
+                            break;
+                        }
+                    }
+                    CameraController.Size next = sizes.get((index+1) % sizes.size());
+                    SharedPreferences.Editor editor = sharedPreferences.edit();
+                    editor.putString(PreferenceKeys.getResolutionPreferenceKey(preview.getCameraId(), main_activity.getApplicationInterface().getCameraIdSPhysicalPref()), next.width + " " + next.height);
+                    editor.apply();
+                    closeQuickSettings();
+                    main_activity.updateForSettings(true, next.width + " x " + next.height, false, true);
+                }
+            });
+        }
+
+        // "More settings" footer - opens the full (new) settings screen
+        LinearLayout footer = new LinearLayout(main_activity);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams footer_lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        footer_lp.topMargin = (int) (18 * scale + 0.5f);
+        footer.setLayoutParams(footer_lp);
+        int footer_pad = (int) (20 * scale + 0.5f);
+        footer.setPadding(footer_pad, (int) (10 * scale + 0.5f), footer_pad, (int) (16 * scale + 0.5f));
+        ImageButton footer_icon = new ImageButton(main_activity);
+        int footer_icon_size = (int) (40 * scale + 0.5f);
+        footer_icon.setLayoutParams(new LinearLayout.LayoutParams(footer_icon_size, footer_icon_size));
+        footer_icon.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        footer_icon.setImageResource(R.drawable.settings);
+        footer_icon.setBackgroundResource(R.drawable.pixel_tile_circle_off);
+        footer_icon.setContentDescription(main_activity.getResources().getString(R.string.pixel_more_settings));
+        TextView footer_text = new TextView(main_activity);
+        footer_text.setText(main_activity.getResources().getString(R.string.pixel_more_settings));
+        footer_text.setTextColor(Color.WHITE);
+        footer_text.setTextSize(15);
+        LinearLayout.LayoutParams footer_text_lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        footer_text_lp.leftMargin = (int) (14 * scale + 0.5f);
+        footer_text.setLayoutParams(footer_text_lp);
+        View.OnClickListener more_settings_click = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeQuickSettings();
+                main_activity.openSettings();
+            }
+        };
+        footer_icon.setOnClickListener(more_settings_click);
+        footer.setOnClickListener(more_settings_click);
+        footer.addView(footer_icon);
+        footer.addView(footer_text);
+        panel.addView(footer);
+    }
+
+    // -------------------------------------------------------------------------
+    // Acreetion Camera 1.1: tap-to-focus exposure slider (Pixel-style)
+    //
+    // A vertical slider that appears beside the focus reticle after a tap sets
+    // a focus area (Preview reports it via ApplicationInterface.onTapToFocus()).
+    // Dragging it sets the exposure compensation directly on the camera
+    // controller and saves the same preference the old exposure UI used.
+    public void showFocusExposureSlider() {
+        final Preview preview = main_activity.getPreview();
+        if( preview == null || !preview.supportsExposures() || !preview.hasFocusArea() )
+            return;
+        if( preview.isVideoRecording() )
+            return;
+        android.widget.FrameLayout preview_frame = main_activity.findViewById(R.id.preview);
+        if( preview_frame == null )
+            return;
+        final float scale = main_activity.getResources().getDisplayMetrics().density;
+        if( focus_exposure_slider == null ) {
+            focus_exposure_slider = new SeekBar(main_activity);
+            focus_exposure_slider.setThumb(main_activity.getResources().getDrawable(R.drawable.pixel_slider_thumb));
+            focus_exposure_slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if( !fromUser )
+                        return;
+                    Preview p = main_activity.getPreview();
+                    if( p == null || p.getCameraController() == null )
+                        return;
+                    int value = p.getMinimumExposure() + progress;
+                    if( p.getCameraController().setExposureCompensation(value) ) {
+                        main_activity.getApplicationInterface().setExposureCompensationPref(value);
+                    }
+                    scheduleFocusSliderHide();
+                }
+                @Override
+                public void onStartTrackingTouch(SeekBar seekBar) {
+                    focus_slider_handler.removeCallbacks(focus_slider_hide_runnable);
+                }
+                @Override
+                public void onStopTrackingTouch(SeekBar seekBar) {
+                    scheduleFocusSliderHide();
+                }
+            });
+            preview_frame.addView(focus_exposure_slider);
+        }
+        int min = preview.getMinimumExposure();
+        int max = preview.getMaximumExposure();
+        if( max <= min )
+            return;
+        focus_exposure_slider.setMax(max - min);
+        focus_exposure_slider.setProgress(preview.getCurrentExposure() - min);
+
+        android.util.Pair<Integer, Integer> focus_pos = preview.getFocusPos();
+        int slider_len = (int) (170 * scale + 0.5f);
+        int slider_h = (int) (36 * scale + 0.5f);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(slider_len, slider_h);
+        // the slider is rotated -90 degrees about its centre, so it reads as a
+        // vertical bar; centre it on (focus + 64dp right, focus y)
+        int centre_x = focus_pos.first + (int) (64 * scale + 0.5f);
+        int centre_y = focus_pos.second;
+        lp.leftMargin = centre_x - slider_len/2;
+        lp.topMargin = centre_y - slider_h/2;
+        if( preview_frame.getWidth() > 0 ) {
+            // keep the (rotated) bar on the preview: its visual extent is
+            // slider_h wide and slider_len tall around the centre
+            int half_w = slider_h/2;
+            int half_h = slider_len/2;
+            if( centre_x + half_w > preview_frame.getWidth() )
+                lp.leftMargin = preview_frame.getWidth() - half_w - slider_len/2;
+            if( centre_y - half_h < 0 )
+                lp.topMargin = half_h - slider_h/2;
+            if( centre_y + half_h > preview_frame.getHeight() )
+                lp.topMargin = preview_frame.getHeight() - half_h - slider_h/2;
+        }
+        focus_exposure_slider.setLayoutParams(lp);
+        focus_exposure_slider.setRotation(-90);
+        focus_exposure_slider.setVisibility(View.VISIBLE);
+        focus_exposure_slider.bringToFront();
+        scheduleFocusSliderHide();
+    }
+
+    private void scheduleFocusSliderHide() {
+        focus_slider_handler.removeCallbacks(focus_slider_hide_runnable);
+        focus_slider_handler.postDelayed(focus_slider_hide_runnable, 3500);
+    }
+
+    public void hideFocusExposureSlider() {
+        focus_slider_handler.removeCallbacks(focus_slider_hide_runnable);
+        if( focus_exposure_slider != null )
+            focus_exposure_slider.setVisibility(View.GONE);
     }
 
     /** Set content description for switch camera button.
@@ -2396,6 +3139,11 @@ public class MainUI {
         if( MyDebug.LOG )
             Log.d(TAG, "close popup");
 
+        // Acreetion Camera 1.1: closing "the popup" also closes the quick
+        // settings sheet, which replaced the popup in the user experience
+        if( quick_settings_open )
+            closeQuickSettings();
+
         main_activity.enablePopupOnBackPressedCallback(false);
 
         if( popupIsOpen() ) {
@@ -2595,11 +3343,23 @@ public class MainUI {
         mHighlightedLine = null;
     }
 
+    /** Acreetion Camera 1.1: the popup entry point now opens/closes the
+     * Pixel-style quick settings sheet.
+     */
+    public void togglePopupSettings() {
+        toggleQuickSettings();
+    }
+
     /**
      * Opens or closes the settings popup on the camera preview. The popup that
      * differs depending whether we're in photo or video mode
+     *
+     * Acreetion Camera 1.1: this legacy popup path is no longer called from the
+     * user interface - the chevron opens the Pixel-style quick settings sheet
+     * (togglePopupSettings() below delegates to it). The popup view code remains
+     * compiled because other paths still reference its lifecycle methods.
      */
-    public void togglePopupSettings() {
+    public void togglePopupSettingsLegacy() {
         final ViewGroup popup_container = main_activity.findViewById(R.id.popup_container);
         if( popupIsOpen() ) {
             closePopup();

@@ -440,6 +440,16 @@ public abstract class BasicApplicationInterface implements ApplicationInterface 
     }
 
     @Override
+    public void onPreviewSwipe(float diff_x, float diff_y) {
+
+    }
+
+    @Override
+    public void onTapToFocus() {
+
+    }
+
+    @Override
     public void startingVideo() {
 
     }

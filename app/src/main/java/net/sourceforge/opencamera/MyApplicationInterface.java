@@ -2130,9 +2130,22 @@ public class MyApplicationInterface extends BasicApplicationInterface {
     public void touchEvent(MotionEvent event) {
         main_activity.getMainUI().closeExposureUI();
         main_activity.getMainUI().closePopup();
+        // Acreetion Camera 1.1: a fresh touch dismisses the tap-to-focus exposure
+        // slider (a tap that sets a new focus area re-shows it via onTapToFocus())
+        main_activity.getMainUI().hideFocusExposureSlider();
         if( main_activity.usingKitKatImmersiveMode() ) {
             main_activity.setImmersiveMode(false);
         }
+    }
+
+    @Override
+    public void onPreviewSwipe(float diff_x, float diff_y) {
+        main_activity.getMainUI().onPreviewSwipe(diff_x, diff_y);
+    }
+
+    @Override
+    public void onTapToFocus() {
+        main_activity.getMainUI().showFocusExposureSlider();
     }
 
     @Override
